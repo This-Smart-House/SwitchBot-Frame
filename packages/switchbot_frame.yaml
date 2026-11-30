@@ -1,0 +1,128 @@
+# SwitchBot AI Art Frame Christmas countdown — Home Assistant package
+# Put this file in /config/packages/ and make sure configuration.yaml has:
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Also needed:
+#   /config/scripts/switchbot_frame.py      (the uploader script)
+#   /config/secrets.yaml  -> switchbot_token: "..."  and  switchbot_secret: "..."
+#   /config/countdown/tree/day-01.png ... day-25.png   (1200x1600 advent tree images)
+#   /media/countdown/portrait_canvas_3x5.png           (blank canvas that steers the AI to portrait)
+#
+# Replace the two device IDs below with yours (SwitchBot app > frame > settings > Device Info,
+# BLE MAC without the colons),
+# and set your AI Task entity. Check an ID with:  python3 /config/scripts/switchbot_frame.py next <id>
+
+shell_command:
+  # Deletes the oldest image on the frame, then uploads the new one as base64.
+  # extra can carry:  --size 800x480 --text "18 days until Christmas"
+  art_frame_upload: >-
+    python3 /config/scripts/switchbot_frame.py upload {{ device_id }} "{{ image }}" --delete-oldest {{ extra | default('') }}
+  art_frame_next: >-
+    python3 /config/scripts/switchbot_frame.py next {{ device_id }}
+
+script:
+  art_frame_push:
+    alias: "Art Frame: push an image"
+    description: "Delete the oldest image on a frame and upload a new one (base64, no public URL)."
+    mode: queued
+    fields:
+      device_id:
+        description: SwitchBot deviceId of the frame
+        example: AABBCCDDEEFF
+      image:
+        description: File path, or the url/media id returned by ai_task.generate_image
+        example: /config/countdown/tree/day-01.png
+      extra:
+        description: Optional flags, e.g. --size 800x480 --text "18 days until Christmas"
+        default: ""
+    sequence:
+      - action: shell_command.art_frame_upload
+        data:
+          device_id: "{{ device_id }}"
+          image: "{{ image }}"
+          extra: "{{ extra | default('') }}"
+        response_variable: result
+      - if:
+          - condition: template
+            value_template: "{{ result.returncode != 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Art Frame upload failed"
+              message: "{{ result.stdout }} {{ result.stderr }}"
+
+  art_frame_tree_today:
+    alias: "Art Frame: put today's tree on the big frame"
+    fields:
+      day:
+        description: "Optional 1-25. Leave empty to use today's date."
+        example: 7
+    sequence:
+      - variables:
+          # Dec 1-25 -> that day. Any other date (Dec 26-31, or a manual test in
+          # November) -> the finished day-25 tree, so the script never asks for a
+          # file that doesn't exist.
+          tree_day: >-
+            {% if day is defined and day | int(0) > 0 %}{{ [day | int, 25] | min }}
+            {% elif now().month == 12 %}{{ [now().day, 25] | min }}
+            {% else %}25{% endif %}
+      - action: script.art_frame_push
+        data:
+          device_id: REPLACE_WITH_BIG_FRAME_ID      # 13.3" frame, BLE MAC without colons
+          image: "/config/countdown/tree/day-{{ '%02d' % (tree_day | int) }}.png"
+          extra: "--size 1200x1600"
+
+  art_frame_ai_countdown:
+    alias: "Art Frame: generate today's AI countdown for the small frame"
+    sequence:
+      - variables:
+          days_left: >-
+            {{ (as_datetime(now().strftime('%Y') ~ '-12-25').date() - now().date()).days }}
+          caption: >-
+            {% if days_left == 0 %}Merry Christmas!{% elif days_left == 1 %}1 day until Christmas{% else %}{{ days_left }} days until Christmas{% endif %}
+      - action: ai_task.generate_image
+        data:
+          entity_id: ai_task.REPLACE_WITH_YOUR_AI_TASK_ENTITY   # Settings > Entities, search "AI Task"
+          task_name: "Christmas countdown {{ now().date() }}"
+          instructions: >-
+            Flat paper-cut Christmas illustration, bold simple shapes, layered cut paper
+            with soft shadows. Limited palette of red, green, yellow, navy blue, black and white.
+            High contrast, no gradients, no text. Tall portrait composition (3:5), the same
+            shape as the attached blank canvas. Full-bleed: the scene fills the canvas edge to
+            edge, with no border, no frame, no card, no margin and no blank panels or bars.
+            Fill the entire height with illustration: the bottom third must be busy with
+            colorful foreground detail (presents, trees, people, animals, cut-paper snow drifts
+            with texture and shadow), never plain white or empty snow. No large empty areas
+            anywhere. Keep the main subject centered slightly above the middle. Today's theme:
+            {{ ['a snowy village', 'reindeer in the snow', 'a gingerbread house', 'a cozy fireplace',
+                'a sleigh under the stars', 'a snowman family', 'a toy workshop', 'penguins ice skating',
+                'a Christmas market', 'a cabin in the woods'] | random }}.
+          # Gemini tends to match the shape of an attached image, so a blank 3:5 canvas
+          # steers it to portrait. Put portrait_canvas_3x5.png in /media/countdown/
+          attachments:
+            - media_content_id: media-source://media_source/local/countdown/portrait_canvas_3x5.png
+              media_content_type: image/png
+        response_variable: gen
+      - action: script.art_frame_push
+        data:
+          device_id: REPLACE_WITH_SMALL_FRAME_ID    # small frame, BLE MAC without colons
+          image: "{{ gen.url }}"
+          # portrait frame: 480x800. Add --rotate 90 if your frame needed it in testing.
+          # add --remove-source to delete the AI image from /media after upload
+          extra: '--size 480x800 --text "{{ caption }}"'
+
+automation:
+  - id: art_frame_christmas_countdown
+    alias: "Art Frame: Christmas countdown"
+    description: "Every night in December 1-25, advance the tree and generate a new AI countdown."
+    triggers:
+      - trigger: time
+        at: "00:05:00"
+    conditions:
+      - condition: template
+        value_template: "{{ now().month == 12 and now().day <= 25 }}"
+    actions:
+      - action: script.art_frame_tree_today
+      - action: script.art_frame_ai_countdown
+    mode: single

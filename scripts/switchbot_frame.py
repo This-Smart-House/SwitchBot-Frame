@@ -10,7 +10,7 @@ Reads the SwitchBot token/secret from /config/secrets.yaml:
     switchbot_secret: "..."
 
 Commands:
-    upload <device_id> <image> [--delete-oldest] [--size 800x480] [--text "18 days until Christmas"] [--rotate 90] [--remove-source]
+    upload <device_id> <image> [--delete-oldest] [--size 800x480] [--text "18 days until Christmas"] [--font /config/scripts/fonts/MountainsofChristmas-Bold.ttf] [--text-color red] [--rotate 90] [--remove-source]
     delete <device_id> [oldest|newest|random]
     next   <device_id>
     cycle  <device_id> <folder> [--random] [--delete-oldest] [--size 800x480] [--text "..."] [--rotate 90]
@@ -105,7 +105,7 @@ def resolve_image(ref):
     fail(f"image not found: {ref} (also checked {candidate})")
 
 
-def prepare(path, size=None, text=None, rotate=0):
+def prepare(path, size=None, text=None, rotate=0, font_path=None, color="black"):
     """Return a JPEG data URI. Crops/resizes to `size` and adds `text` if given."""
     try:
         from PIL import Image, ImageDraw, ImageFont
@@ -133,7 +133,7 @@ def prepare(path, size=None, text=None, rotate=0):
         img = img.resize((w, h), Image.LANCZOS)
     if text:
         draw = ImageDraw.Draw(img)
-        font, lines, line_h = fit_text(draw, text, img.width, img.height, ImageFont)
+        font, lines, line_h = fit_text(draw, text, img.width, img.height, ImageFont, font_path)
         pad = line_h // 3
         block_h = line_h * len(lines) + pad * (len(lines) - 1)
         widths = [draw.textbbox((0, 0), ln, font=font)[2] for ln in lines]
@@ -143,7 +143,7 @@ def prepare(path, size=None, text=None, rotate=0):
         draw.rectangle((left, top, left + box_w, top + block_h + pad * 2), fill="white")
         y = top + pad
         for ln, w in zip(lines, widths):
-            draw.text(((img.width - w) // 2, y - draw.textbbox((0, 0), ln, font=font)[1]), ln, font=font, fill="black")
+            draw.text(((img.width - w) // 2, y - draw.textbbox((0, 0), ln, font=font)[1]), ln, font=font, fill=color)
             y += line_h + pad
     if rotate:
         # for frames that don't auto-rotate: turn a portrait image onto the landscape panel
@@ -153,15 +153,24 @@ def prepare(path, size=None, text=None, rotate=0):
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def fit_text(draw, text, width, height, ImageFont):
+def load_font(ImageFont, font_path, size):
+    if font_path:
+        try:
+            return ImageFont.truetype(font_path, size)
+        except OSError:
+            pass  # missing or unreadable font file: fall back to the default
+    try:
+        return ImageFont.load_default(size=size)  # Pillow >= 10.1
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def fit_text(draw, text, width, height, ImageFont, font_path=None):
     """Largest font where the text fits in 88% of the width, on at most 2 lines."""
     max_w = int(width * 0.76)  # stay inside the frame mat / safe area
     words = text.split()
     for size in range(max(20, height // 8), 15, -2):
-        try:
-            font = ImageFont.load_default(size=size)  # Pillow >= 10.1
-        except TypeError:
-            font = ImageFont.load_default()
+        font = load_font(ImageFont, font_path, size)
         def w(t):
             b = draw.textbbox((0, 0), t, font=font)
             return b[2] - b[0]
@@ -203,8 +212,10 @@ def upload(result, device_id, path, opts):
         text = opts[opts.index("--text") + 1]
     if "--rotate" in opts:
         rotate = int(opts[opts.index("--rotate") + 1])
+    font_path = opts[opts.index("--font") + 1] if "--font" in opts else None
+    color = opts[opts.index("--text-color") + 1] if "--text-color" in opts else "black"
     # prepare first, so a missing/bad image never costs a deleted image on the frame
-    data_uri = prepare(path, size, text, rotate)
+    data_uri = prepare(path, size, text, rotate, font_path, color)
     if "--delete-oldest" in opts:
         result["delete"] = command(device_id, "deleteImage", "oldest")
     result["image"] = path

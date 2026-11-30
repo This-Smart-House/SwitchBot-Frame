@@ -47,6 +47,7 @@ Treat these like passwords. They never go in this repo or in the package file.
 | From this repo | To your Home Assistant |
 |---|---|
 | `scripts/switchbot_frame.py` | `/config/scripts/switchbot_frame.py` |
+| `scripts/fonts/Lobster-Regular.ttf` | `/config/scripts/fonts/Lobster-Regular.ttf` |
 | `packages/switchbot_frame.yaml` | `/config/packages/switchbot_frame.yaml` |
 | `packages/switchbot_frame_gallery.yaml` (optional, see below) | `/config/packages/switchbot_frame_gallery.yaml` |
 | `media/countdown/portrait_canvas_3x5.png` | `/media/countdown/portrait_canvas_3x5.png` |
@@ -146,7 +147,7 @@ The script prints one JSON line, which you can see in the script's trace (**Sett
 ## Customizing
 
 - **Art style and themes:** edit `instructions` and the theme list in `art_frame_ai_countdown`. Flat, bold art looks best on the 6-color E Ink panel. Real photos tend to look oversaturated.
-- **Caption:** the `caption` variable in the same script.
+- **Caption:** the `caption` variable in the same script. The font and color are set in that script's `extra` line with `--font` and `--text-color` (red, green, blue, yellow, black and white all print cleanly on Spectra 6). If the font file is missing, it falls back to the plain default font.
 - **Frame size:** `--size WIDTHxHEIGHT` in `extra` (480x800 for the small portrait frame, 1200x1600 for the 13.3"). Add `--rotate 90` if your frame shows images sideways.
 - **After Christmas:** use the gallery package (above), or change the Gemini prompt for the season.
 - **Clean up AI images:** add `--remove-source` to the small frame's `extra` to delete each generated image from `/media/ai_task/image/` after it uploads.
@@ -163,6 +164,9 @@ python3 /config/scripts/switchbot_frame.py cycle <device_id> <folder> [--random]
 ```
 
 ## Credits
+
+Caption font: [Lobster](https://fonts.google.com/specimen/Lobster) by Pablo Impallari, under the SIL Open Font License (`scripts/fonts/OFL.txt`).
+
 
 Code written with help from Claude and tested on the frames above. SwitchBot added the `deleteImage` API command in November 2026.
 

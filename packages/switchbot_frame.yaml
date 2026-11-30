@@ -5,6 +5,7 @@
 #
 # Also needed:
 #   /config/scripts/switchbot_frame.py      (the uploader script)
+#   /config/scripts/fonts/Lobster-Regular.ttf (caption font)
 #   /config/secrets.yaml  -> switchbot_token: "..."  and  switchbot_secret: "..."
 #   /config/countdown/tree/day-01.png ... day-25.png   (1200x1600 advent tree images)
 #   /media/countdown/portrait_canvas_3x5.png           (blank canvas that steers the AI to portrait)
@@ -110,7 +111,8 @@ script:
           image: "{{ gen.url }}"
           # portrait frame: 480x800. Add --rotate 90 if your frame needed it in testing.
           # add --remove-source to delete the AI image from /media after upload
-          extra: '--size 480x800 --text "{{ caption }}"'
+          # caption font: Lobster (scripts/fonts/), in red. Remove --font to use the plain default font.
+          extra: '--size 480x800 --text "{{ caption }}" --font /config/scripts/fonts/Lobster-Regular.ttf --text-color red'
 
 automation:
   - id: art_frame_christmas_countdown

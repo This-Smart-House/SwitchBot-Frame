@@ -13,12 +13,17 @@ Commands:
     upload <device_id> <image> [--delete-oldest] [--size 800x480] [--text "18 days until Christmas"] [--rotate 90] [--remove-source]
     delete <device_id> [oldest|newest|random]
     next   <device_id>
+    cycle  <device_id> <folder> [--random] [--delete-oldest] [--size 800x480] [--text "..."] [--rotate 90]
 
 <image> can be:
   - a file path            /config/countdown/tree/day-07.png
   - an AI Task url         /ai_task/image/2026-11-22_135203_tree_test.png?authSig=...
   - an AI Task media id    media-source://.../ai_task/image/2026-11-22_135203_tree_test.png
 AI Task images are looked up in /media/ai_task/image/.
+
+cycle picks the next image (.png/.jpg/.jpeg) from <folder>, in name order or at
+random with --random, and remembers where it left off in a hidden file in that
+folder (.switchbot_frame_<device_id>.json). Use it to rotate any set of pictures.
 
 Prints one JSON line so HA can read it via response_variable (stdout).
 """
@@ -38,7 +43,8 @@ import uuid
 API = "https://api.switch-bot.com/v1.1"
 SECRETS = os.environ.get("SWITCHBOT_SECRETS_FILE", "/config/secrets.yaml")
 AI_TASK_DIR = "/media/ai_task/image"
-VERSION = "2026-11-28"
+VERSION = "2026-11-29"
+IMAGE_EXT = (".png", ".jpg", ".jpeg")
 
 
 def fail(msg, code=1):
@@ -187,6 +193,51 @@ def parse_size(s):
         fail(f"bad --size '{s}', use WIDTHxHEIGHT like 800x480")
 
 
+def upload(result, device_id, path, opts):
+    """Prepare the image, optionally delete the oldest one on the frame, then upload."""
+    size = text = None
+    rotate = 0
+    if "--size" in opts:
+        size = parse_size(opts[opts.index("--size") + 1])
+    if "--text" in opts:
+        text = opts[opts.index("--text") + 1]
+    if "--rotate" in opts:
+        rotate = int(opts[opts.index("--rotate") + 1])
+    # prepare first, so a missing/bad image never costs a deleted image on the frame
+    data_uri = prepare(path, size, text, rotate)
+    if "--delete-oldest" in opts:
+        result["delete"] = command(device_id, "deleteImage", "oldest")
+    result["image"] = path
+    result["bytes_base64"] = len(data_uri)
+    result["response"] = command(device_id, "uploadImage", {"imageBase64": data_uri})
+
+
+def pick_from_folder(folder, device_id, shuffle):
+    """Return (next image path, state file path) for cycle."""
+    if not os.path.isdir(folder):
+        fail(f"folder not found: {folder}")
+    files = sorted(f for f in os.listdir(folder)
+                   if f.lower().endswith(IMAGE_EXT) and not f.startswith("."))
+    if not files:
+        fail(f"no .png/.jpg images in {folder}")
+    state_file = os.path.join(folder, f".switchbot_frame_{device_id}.json")
+    last = None
+    try:
+        with open(state_file) as f:
+            last = json.load(f).get("last")
+    except (OSError, ValueError):
+        pass
+    if shuffle:
+        import random
+        choices = [f for f in files if f != last] or files
+        name = random.choice(choices)
+    elif last in files:
+        name = files[(files.index(last) + 1) % len(files)]
+    else:
+        name = files[0]
+    return os.path.join(folder, name), state_file
+
+
 def main(argv):
     if len(argv) < 2:
         fail(__doc__.strip().splitlines()[0] + " — see usage in the file header")
@@ -201,24 +252,20 @@ def main(argv):
     elif action == "upload":
         if not rest:
             fail("upload needs an image")
-        image, opts = rest[0], rest[1:]
-        size = text = None
-        rotate = 0
-        delete_first = "--delete-oldest" in opts
-        if "--size" in opts:
-            size = parse_size(opts[opts.index("--size") + 1])
-        if "--text" in opts:
-            text = opts[opts.index("--text") + 1]
-        if "--rotate" in opts:
-            rotate = int(opts[opts.index("--rotate") + 1])
-        # prepare first, so a missing/bad image never costs a deleted image on the frame
-        path = resolve_image(image)
-        data_uri = prepare(path, size, text, rotate)
-        if delete_first:
-            result["delete"] = command(device_id, "deleteImage", "oldest")
-        result["image"] = path
-        result["bytes_base64"] = len(data_uri)
-        result["response"] = command(device_id, "uploadImage", {"imageBase64": data_uri})
+        upload(result, device_id, resolve_image(rest[0]), rest[1:])
+    elif action == "cycle":
+        if not rest:
+            fail("cycle needs a folder")
+        folder, opts = rest[0], rest[1:]
+        path, state_file = pick_from_folder(folder, device_id, "--random" in opts)
+        upload(result, device_id, path, opts)
+        if result["response"].get("statusCode") == 100:
+            # only move on once the frame actually has the picture
+            try:
+                with open(state_file, "w") as f:
+                    json.dump({"last": os.path.basename(path)}, f)
+            except OSError as e:
+                result["state"] = f"could not save position: {e}"
     else:
         fail(f"unknown action '{action}'")
 
@@ -226,7 +273,7 @@ def main(argv):
     result["ok"] = resp.get("statusCode") == 100
     # --remove-source: delete an AI Task image after a successful upload, so
     # /media/ai_task/image doesn't fill up (HA keeps these files forever)
-    if (action == "upload" and result["ok"] and "--remove-source" in rest
+    if (action in ("upload", "cycle") and result["ok"] and "--remove-source" in rest
             and os.path.abspath(result["image"]).startswith(AI_TASK_DIR + "/")):
         try:
             os.remove(result["image"])

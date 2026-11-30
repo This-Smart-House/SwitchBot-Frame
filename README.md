@@ -48,6 +48,7 @@ Treat these like passwords. They never go in this repo or in the package file.
 |---|---|
 | `scripts/switchbot_frame.py` | `/config/scripts/switchbot_frame.py` |
 | `packages/switchbot_frame.yaml` | `/config/packages/switchbot_frame.yaml` |
+| `packages/switchbot_frame_gallery.yaml` (optional, see below) | `/config/packages/switchbot_frame_gallery.yaml` |
 | `media/countdown/portrait_canvas_3x5.png` | `/media/countdown/portrait_canvas_3x5.png` |
 
 If you've never used packages, add this to `configuration.yaml`:
@@ -103,6 +104,32 @@ data:
 
 The automation only runs Dec 1–25. Its trace will show it skipping before December, and that's expected.
 
+## After Christmas: rotate your own pictures
+
+`packages/switchbot_frame_gallery.yaml` turns a frame into a rotating gallery of your own pictures.
+
+1. Copy it to `/config/packages/switchbot_frame_gallery.yaml` (it uses the same `switchbot_frame.py` and secrets).
+2. Put your `.png` / `.jpg` pictures in `/media/frame_gallery/`. You can upload them from **Media** in the sidebar.
+3. Replace `REPLACE_WITH_FRAME_ID` with your frame's device ID, and set `size` for your frame (`480x800` for the small portrait frame, `1200x1600` for the 13.3").
+4. Restart Home Assistant.
+
+The automation `art_frame_daily_gallery` shows a new picture every morning at 6:00 AM. It skips Dec 1–25 so it doesn't fight the countdown, which means the two packages can stay installed together all year.
+
+To run it by hand, or with your own schedule:
+
+```yaml
+action: script.art_frame_cycle_folder
+data:
+  device_id: AABBCCDDEEFF
+  folder: /media/frame_gallery
+  order: random      # or in_order
+  size: 480x800
+```
+
+`in_order` goes through the folder by file name and wraps around. `random` picks a different picture each time. The script remembers where it left off in a hidden `.switchbot_frame_<device_id>.json` file in the folder, and only moves on after a successful upload. Like the countdown, it deletes the oldest image on the frame first, so a Gen 1 frame never fills up.
+
+Flat, bold images look best. Photos work, but expect them to look a little oversaturated, more so on the Gen 1.
+
 ## Troubleshooting
 
 The script prints one JSON line, which you can see in the script's trace (**Settings → Automations & scenes → Scripts → Art Frame: push an image → Traces**).
@@ -121,7 +148,7 @@ The script prints one JSON line, which you can see in the script's trace (**Sett
 - **Art style and themes:** edit `instructions` and the theme list in `art_frame_ai_countdown`. Flat, bold art looks best on the 6-color E Ink panel. Real photos tend to look oversaturated.
 - **Caption:** the `caption` variable in the same script.
 - **Frame size:** `--size WIDTHxHEIGHT` in `extra` (480x800 for the small portrait frame, 1200x1600 for the 13.3"). Add `--rotate 90` if your frame shows images sideways.
-- **After Christmas:** point the tree script at any folder of images, or change the prompt for the season.
+- **After Christmas:** use the gallery package (above), or change the Gemini prompt for the season.
 - **Clean up AI images:** add `--remove-source` to the small frame's `extra` to delete each generated image from `/media/ai_task/image/` after it uploads.
 
 ## Command-line use
@@ -132,6 +159,7 @@ From the Home Assistant terminal:
 python3 /config/scripts/switchbot_frame.py upload <device_id> <image> [--delete-oldest] [--size WxH] [--text "..."] [--rotate 90] [--remove-source]
 python3 /config/scripts/switchbot_frame.py delete <device_id> [oldest|newest|random]
 python3 /config/scripts/switchbot_frame.py next <device_id>
+python3 /config/scripts/switchbot_frame.py cycle <device_id> <folder> [--random] [--delete-oldest] [--size WxH] [--text "..."] [--rotate 90]
 ```
 
 ## Credits

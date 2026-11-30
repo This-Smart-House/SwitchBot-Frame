@@ -19,13 +19,15 @@ shell_command:
   # extra can carry:  --size 800x480 --text "18 days until Christmas"
   art_frame_upload: >-
     python3 /config/scripts/switchbot_frame.py upload {{ device_id }} "{{ image }}" --delete-oldest {{ extra | default('') }}
+  art_frame_status: >-
+    python3 /config/scripts/switchbot_frame.py status {{ device_id }}
   art_frame_next: >-
     python3 /config/scripts/switchbot_frame.py next {{ device_id }}
 
 script:
   art_frame_push:
     alias: "Art Frame: push an image"
-    description: "Delete the oldest image on a frame and upload a new one (base64, no public URL)."
+    description: "Delete the oldest image on a frame, upload a new one (base64, no public URL), then check the frame actually shows it."
     mode: queued
     fields:
       device_id:
@@ -38,6 +40,11 @@ script:
         description: Optional flags, e.g. --size 800x480 --text "18 days until Christmas"
         default: ""
     sequence:
+      # what's on screen before the upload, so we can tell when the frame changes
+      - action: shell_command.art_frame_status
+        data:
+          device_id: "{{ device_id }}"
+        response_variable: before
       - action: shell_command.art_frame_upload
         data:
           device_id: "{{ device_id }}"
@@ -52,6 +59,37 @@ script:
             data:
               title: "Art Frame upload failed"
               message: "{{ result.stdout }} {{ result.stderr }}"
+          - stop: "upload failed"
+      # SwitchBot accepts uploads even when the frame is asleep or offline, and the
+      # frame only shows them once it downloads them. Check for up to 5 minutes.
+      - variables:
+          before_url: "{{ (before.stdout | from_json).image_url if before.returncode == 0 else '' }}"
+          shown: false
+      - repeat:
+          sequence:
+            - delay: "00:00:30"
+            - action: shell_command.art_frame_status
+              data:
+                device_id: "{{ device_id }}"
+              response_variable: now_status
+            - variables:
+                shown: >-
+                  {{ now_status.returncode == 0 and
+                     (now_status.stdout | from_json).image_url not in [none, '', before_url] }}
+          until:
+            - condition: template
+              value_template: "{{ shown or repeat.index >= 10 }}"
+      - if:
+          - condition: template
+            value_template: "{{ not shown }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Art Frame didn't update"
+              message: >-
+                The upload to {{ device_id }} worked, but the frame still shows the old
+                picture after 5 minutes. It's probably asleep or offline. Open the SwitchBot
+                app and sync the frame to get tonight's image onto it.
 
   art_frame_tree_today:
     alias: "Art Frame: put today's tree on the big frame"

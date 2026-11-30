@@ -13,6 +13,7 @@ Commands:
     upload <device_id> <image> [--delete-oldest] [--size 800x480] [--text "18 days until Christmas"] [--font /config/scripts/fonts/MountainsofChristmas-Bold.ttf] [--text-color red] [--rotate 90] [--remove-source]
     delete <device_id> [oldest|newest|random]
     next   <device_id>
+    status <device_id>     (prints the URL of the image on screen, battery, display mode)
     cycle  <device_id> <folder> [--random] [--delete-oldest] [--size 800x480] [--text "..."] [--rotate 90]
 
 <image> can be:
@@ -43,7 +44,7 @@ import uuid
 API = "https://api.switch-bot.com/v1.1"
 SECRETS = os.environ.get("SWITCHBOT_SECRETS_FILE", "/config/secrets.yaml")
 AI_TASK_DIR = "/media/ai_task/image"
-VERSION = "2026-11-29"
+VERSION = "2026-11-30"
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
 
 
@@ -213,6 +214,14 @@ def upload(result, device_id, path, opts):
     if "--rotate" in opts:
         rotate = int(opts[opts.index("--rotate") + 1])
     font_path = opts[opts.index("--font") + 1] if "--font" in opts else None
+    if font_path:
+        # report which font was really used, so a wrong path shows up in the trace
+        try:
+            from PIL import ImageFont
+            ImageFont.truetype(font_path, 20)
+            result["font"] = font_path
+        except Exception as e:
+            result["font"] = f"default (could not load {font_path}: {e})"
     color = opts[opts.index("--text-color") + 1] if "--text-color" in opts else "black"
     # prepare first, so a missing/bad image never costs a deleted image on the frame
     data_uri = prepare(path, size, text, rotate, font_path, color)
@@ -255,7 +264,14 @@ def main(argv):
     action, device_id, rest = argv[0], argv[1], argv[2:]
     result = {"ok": True, "version": VERSION, "action": action, "device_id": device_id}
 
-    if action == "next":
+    if action == "status":
+        resp = call("GET", f"/devices/{device_id}/status")
+        body = resp.get("body") or {}
+        result["image_url"] = body.get("imageUrl")
+        result["battery"] = body.get("battery")
+        result["display_mode"] = body.get("displayMode")
+        result["response"] = {"statusCode": resp.get("statusCode"), "message": resp.get("message")}
+    elif action == "next":
         result["response"] = command(device_id, "next")
     elif action == "delete":
         which = rest[0] if rest else "oldest"

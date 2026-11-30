@@ -17,7 +17,7 @@ Video walkthrough: *[link coming]* · Blog post: *[link coming]*
 2. `art_frame_tree_today` picks `day-NN.png` for today and sends it to the big frame.
 3. `art_frame_ai_countdown` asks your AI Task entity (Gemini) for a new picture, then sends it to the small frame with the countdown caption.
 4. Both go through `switchbot_frame.py`, which crops the image to the frame, adds the caption, deletes the oldest image on the frame, and uploads the new one to the SwitchBot Open API as base64. No public URL is needed.
-5. If an upload fails, Home Assistant creates a notification with the error.
+5. If an upload fails, Home Assistant creates a notification with the error. After a successful upload it checks the frame's status for up to 5 minutes, and notifies you if the frame never changes (usually because it was asleep or offline, so the picture is waiting in the SwitchBot app's album).
 
 This doesn't use Home Assistant's SwitchBot Cloud integration. As of November 2026 that integration doesn't support the `deleteImage` command or the AI Art Frame 2. The script talks to SwitchBot's API directly, so it works on both.
 
@@ -142,6 +142,8 @@ The script prints one JSON line, which you can see in the script's trace (**Sett
 | `429 RESOURCE_EXHAUSTED` from Gemini | Your API key's project doesn't have billing turned on. |
 | `could not read switchbot_token/switchbot_secret` | The two lines are missing from `/config/secrets.yaml`. |
 | `image not found` | The file isn't where the script expects it. Check the folder and file names. |
+| "Art Frame didn't update" notification | SwitchBot has the picture but the frame was offline. Open the SwitchBot app and sync the frame. |
+| Caption in the plain font | Check the `font` value in the trace. If it says `default (could not load …)`, the font file isn't at that path. |
 | Caption off the edge | Make sure you're running the latest `switchbot_frame.py`. The trace shows its `version`. |
 
 ## Customizing
@@ -160,6 +162,7 @@ From the Home Assistant terminal:
 python3 /config/scripts/switchbot_frame.py upload <device_id> <image> [--delete-oldest] [--size WxH] [--text "..."] [--rotate 90] [--remove-source]
 python3 /config/scripts/switchbot_frame.py delete <device_id> [oldest|newest|random]
 python3 /config/scripts/switchbot_frame.py next <device_id>
+python3 /config/scripts/switchbot_frame.py status <device_id>
 python3 /config/scripts/switchbot_frame.py cycle <device_id> <folder> [--random] [--delete-oldest] [--size WxH] [--text "..."] [--rotate 90]
 ```
 

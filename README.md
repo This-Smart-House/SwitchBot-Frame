@@ -50,6 +50,7 @@ Treat these like passwords. They never go in this repo or in the package file.
 | `scripts/fonts/Lobster-Regular.ttf` | `/config/scripts/fonts/Lobster-Regular.ttf` |
 | `packages/switchbot_frame.yaml` | `/config/packages/switchbot_frame.yaml` |
 | `packages/switchbot_frame_gallery.yaml` (optional, see below) | `/config/packages/switchbot_frame_gallery.yaml` |
+| `countdown/tree/day-01.png` … `day-25.png` | `/config/countdown/tree/` |
 | `media/countdown/portrait_canvas_3x5.png` | `/media/countdown/portrait_canvas_3x5.png` |
 
 If you've never used packages, add this to `configuration.yaml`:
@@ -72,7 +73,7 @@ In `switchbot_frame.yaml`, replace:
 
 Put 25 images named `day-01.png` … `day-25.png` in `/config/countdown/tree/`. Use 1200×1600 for the 13.3" frame.
 
-Download the ready-made tree pack from the [Releases](../../releases) page, or make your own. On days outside Dec 1–25 the script falls back to `day-25.png`, so it never asks for a file that doesn't exist.
+The ready-made tree pack is in this repo at `countdown/tree/`, so it comes with **Code → Download ZIP**: drag the `countdown` folder into `/config`. Or customize the tree in [Canva](https://canva.link/6fjjevl7e8osgll) and export your own. On days outside Dec 1–25 the script falls back to `day-25.png`, so it never asks for a file that doesn't exist.
 
 The blank `portrait_canvas_3x5.png` from step 2 is attached to every Gemini request. Gemini tends to match the shape of the image you attach, so a tall blank canvas gets you a tall picture back.
 
